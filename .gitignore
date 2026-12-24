@@ -1,3 +1,4 @@
+
 # Python
 __pycache__/
 *.py[cod]
@@ -43,6 +44,7 @@ lerna-debug.log*
 
 # Environment files
 .env
+backend/.env
 .env.local
 .env.*.local
 

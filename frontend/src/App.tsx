@@ -1,7 +1,6 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { MainLayout } from './components/layout/MainLayout';
-import { DashboardPage } from './pages/DashboardPage';
 import { QueryWorkspacePage } from './pages/QueryWorkspacePage';
 import { ResourceRankingPage } from './pages/ResourceRankingPage';
 import { EvaluationPage } from './pages/EvaluationPage';
@@ -13,22 +12,23 @@ export const App: React.FC = () => {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<MainLayout />}>
-          {/* Default redirect to Dashboard */}
-          <Route index element={<Navigate to="/dashboard" replace />} />
-          
-          {/* Exactly Six Primary Navigation Routes */}
-          <Route path="dashboard" element={<DashboardPage />} />
-          <Route path="query-workspace" element={<QueryWorkspacePage />} />
+          {/* Chatbot hero view renders directly at / */}
+          <Route index element={<QueryWorkspacePage />} />
+
+          {/* Secondary routes */}
           <Route path="resource-ranking" element={<ResourceRankingPage />} />
+          <Route path="settings" element={<SettingsPage />} />
           <Route path="evaluation" element={<EvaluationPage />} />
           <Route path="evidence-explorer" element={<EvidenceExplorerPage />} />
-          <Route path="settings" element={<SettingsPage />} />
 
-          {/* Legacy route alias for backwards compatibility */}
+          {/* Backwards-compatible aliases */}
+          <Route path="query-workspace" element={<Navigate to="/" replace />} />
+          <Route path="query%20workspace" element={<Navigate to="/" replace />} />
+          <Route path="query workspace" element={<Navigate to="/" replace />} />
           <Route path="source-selection" element={<Navigate to="/resource-ranking" replace />} />
 
-          {/* Catch-all route */}
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
+          {/* Catch-all route back to Chatbot */}
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>
     </BrowserRouter>

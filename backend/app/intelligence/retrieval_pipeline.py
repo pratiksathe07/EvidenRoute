@@ -20,6 +20,7 @@ from .conflict_detector import ConflictDetector
 from .sufficiency_evaluator import SufficiencyEvaluator
 from .context_pruner import ContextPruner
 from .answer_readiness import AnswerReadinessEvaluator
+from .answer_synthesizer import AnswerSynthesizer
 from .counter_evidence import CounterEvidenceService
 from .reliability_evaluator import EvidenceReliabilityEvaluator
 from .models import (
@@ -68,6 +69,7 @@ class RetrievalPipeline:
         readiness_evaluator: Optional[AnswerReadinessEvaluator] = None,
         counter_evidence_service: Optional[CounterEvidenceService] = None,
         reliability_evaluator: Optional[EvidenceReliabilityEvaluator] = None,
+        answer_synthesizer: Optional[AnswerSynthesizer] = None,
         chunk_store: Optional[BaseChunkStore] = None,
         source_registry: Optional[BaseSourceRegistry] = None,
     ):
@@ -90,6 +92,7 @@ class RetrievalPipeline:
             evidence_scorer=self.evidence_scorer,
         )
         self.reliability_evaluator = reliability_evaluator or EvidenceReliabilityEvaluator()
+        self.answer_synthesizer = answer_synthesizer or AnswerSynthesizer()
 
 
     def run(
@@ -184,6 +187,13 @@ class RetrievalPipeline:
                 reliability=empty_reliability,
                 counter_evidence=empty_counter,
             )
+            empty_synthesis = self.answer_synthesizer.synthesize(
+                question=question,
+                pruned_context=empty_pruning,
+                conflicts=[],
+                sufficiency=empty_sufficiency,
+                readiness=empty_readiness,
+            )
             return RetrievalDecisionTrace(
                 query=question,
                 analysis=phase1_trace.analysis,
@@ -210,6 +220,9 @@ class RetrievalPipeline:
                 answer_readiness=empty_readiness,
                 counter_evidence=empty_counter,
                 evidence_reliability=empty_reliability,
+                synthesized_answer=empty_synthesis["answer"],
+                synthesis_mode=empty_synthesis["synthesis_mode"],
+                llm_tokens_used=empty_synthesis["llm_tokens_used"],
             )
 
         # -------------------------------------------------------------
@@ -463,13 +476,14 @@ class RetrievalPipeline:
                 ev.evidence_score.correctness_score = 0.65
                 ev.evidence_score.correctness_status = "unverified_single_source"
                 ev.evidence_score.correctness_explanation = "Single-source observation awaiting independent corroboration."
-                # Re-evaluate sufficiency
-                sufficiency_res = self.sufficiency_evaluator.evaluate_sufficiency(
-                    query=question,
-                    analysis=phase1_trace.analysis,
-                    passages=final_evidence,
-                    conflicts=conflict_res.conflicts,
-                )
+
+            # Always re-evaluate sufficiency after conflict recalculation
+            sufficiency_res = self.sufficiency_evaluator.evaluate_sufficiency(
+                query=question,
+                analysis=phase1_trace.analysis,
+                passages=final_evidence,
+                conflicts=conflict_res.conflicts,
+            )
             stages.append(
                 f"Stage 8: Counter-evidence search ({counter_res.impact_on_decision}): "
                 f"retrieved {len(challenge_passages)} passage(s), counter-evidence found: {counter_res.counter_evidence_found}."
@@ -541,6 +555,14 @@ class RetrievalPipeline:
                 f"(cleared to answer: {readiness_res.is_ready_to_answer})."
             )
 
+        synthesis_res = self.answer_synthesizer.synthesize(
+            question=question,
+            pruned_context=pruned_res,
+            conflicts=conflict_res.conflicts,
+            sufficiency=sufficiency_res,
+            readiness=readiness_res,
+        )
+
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 
         budget_info = {
@@ -572,4 +594,7 @@ class RetrievalPipeline:
             answer_readiness=readiness_res,
             counter_evidence=counter_res,
             evidence_reliability=reliability_res,
+            synthesized_answer=synthesis_res["answer"],
+            synthesis_mode=synthesis_res["synthesis_mode"],
+            llm_tokens_used=synthesis_res["llm_tokens_used"],
         )

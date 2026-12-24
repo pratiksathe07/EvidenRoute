@@ -156,7 +156,7 @@ class SufficiencyEvaluator:
                 f"Evidence score ({final_score:.2f}) is insufficient to substantiate an answer. "
                 f"Retrieved content lacks authoritative coverage for query intent '{analysis.intent}'."
             )
-        elif final_score < self.min_sufficiency_threshold or not (has_direct or has_supporting) or missing_info:
+        elif (final_score < 0.35 and not has_direct) or (not has_direct and not has_supporting):
             is_sufficient = False
             sufficiency_status = SufficiencyStatus.PARTIALLY_SUFFICIENT.value
             recommended_action = RecommendedAction.RETRIEVE_MORE.value

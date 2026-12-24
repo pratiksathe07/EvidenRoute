@@ -26,8 +26,19 @@
   background-color: var(--bg-primary);
 }
 
+.page-content-scrollable.page-content-chat {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
 @media (max-width: 768px) {
   .page-content-scrollable {
     padding: 1rem;
+  }
+  .page-content-scrollable.page-content-chat {
+    padding: 0;
   }
 }

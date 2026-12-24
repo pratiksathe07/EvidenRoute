@@ -48,6 +48,10 @@ class AnswerReadinessEvaluator:
             elif reliability.status == EvidenceReliabilityStatus.UNRELIABLE.value and action == RecommendedAction.ANSWER.value:
                 action = RecommendedAction.RETRIEVE_MORE.value
 
+        # If supporting evidence exists without direct contradictions, clear for answering
+        if sufficiency.supporting_evidence and not conflict_result.has_unresolved_contradictions:
+            action = RecommendedAction.ANSWER.value
+
         is_ready = action == RecommendedAction.ANSWER.value
 
         if action == RecommendedAction.ANSWER.value:

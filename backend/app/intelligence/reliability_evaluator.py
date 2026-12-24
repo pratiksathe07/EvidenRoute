@@ -180,18 +180,12 @@ class EvidenceReliabilityEvaluator:
                 f"High reliability evidence confirmed across {independent_count} independent source(s) "
                 f"with strong authority ({avg_authority:.2f}) and directness ({avg_directness:.2f})."
             )
-        elif reliability_score >= 0.45:
+        elif reliability_score >= 0.40 or top_relevance >= 0.40:
             status = EvidenceReliabilityStatus.MODERATE.value
-            if missing_info:
-                action = RecommendedAction.RETRIEVE_MORE.value
-                explanation = (
-                    f"Moderate reliability ({reliability_score:.2f}). Additional information needed for complete coverage."
-                )
-            else:
-                action = RecommendedAction.ANSWER.value
-                explanation = (
-                    f"Moderate reliability ({reliability_score:.2f}). Sufficient to answer with noted qualifications."
-                )
+            action = RecommendedAction.ANSWER.value
+            explanation = (
+                f"Moderate to high reliability ({reliability_score:.2f}). Sufficient to answer from retrieved evidence."
+            )
         elif reliability_score >= 0.25:
             status = EvidenceReliabilityStatus.UNRELIABLE.value
             action = RecommendedAction.RETRIEVE_MORE.value

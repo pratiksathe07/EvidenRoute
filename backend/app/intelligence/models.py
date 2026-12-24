@@ -505,6 +505,10 @@ class RetrievalDecisionTrace(BaseModel):
     # Step 4 Additions
     counter_evidence: Optional[CounterEvidenceResult] = None
     evidence_reliability: Optional[EvidenceReliabilityResult] = None
+    # Grounded Answer Synthesis
+    synthesized_answer: Optional[str] = None
+    synthesis_mode: str = "extractive_local"
+    llm_tokens_used: int = 0
 
 
 # --- Phase 2 & 3 API Models ---
@@ -537,6 +541,10 @@ class RetrieveResponse(BaseModel):
     # Step 4 Additions
     counter_evidence: Optional[CounterEvidenceResult] = None
     evidence_reliability: Optional[EvidenceReliabilityResult] = None
+    # Grounded Answer Synthesis
+    synthesized_answer: Optional[str] = None
+    synthesis_mode: str = "extractive_local"
+    llm_tokens_used: int = 0
 
 
 class RetrievalHealthResponse(BaseModel):

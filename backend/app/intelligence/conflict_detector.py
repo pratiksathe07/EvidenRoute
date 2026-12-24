@@ -40,7 +40,7 @@ class ConflictDetector:
             ),
             (
                 "annual_leave_days",
-                r"(\d+)\s*days[^0-9\n.]{0,30}?(?:annual|paid|pto|vacation)",
+                r"(\d+)\s*days[^0-9\n.]{0,30}?(?:annual\s+paid|paid\s+annual|annual\s+leave|pto\b|vacation\b)",
                 "days",
             ),
             (

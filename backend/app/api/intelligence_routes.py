@@ -283,6 +283,9 @@ async def retrieve_evidence(payload: RetrieveRequest) -> RetrieveResponse:
         answer_readiness=trace.answer_readiness,
         counter_evidence=trace.counter_evidence,
         evidence_reliability=trace.evidence_reliability,
+        synthesized_answer=trace.synthesized_answer,
+        synthesis_mode=trace.synthesis_mode,
+        llm_tokens_used=trace.llm_tokens_used,
     )
 
 

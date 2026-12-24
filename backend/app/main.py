@@ -14,12 +14,12 @@ try:
     from backend.app.api.sources import router as sources_router, seed_sources_and_records
     from backend.app.api.query import router as query_router
     from backend.app.api.settings_routes import router as settings_router
-    from backend.app.database.db import SessionLocal, init_db
+    from backend.app.database.db import SessionLocal, engine, init_db
 except ImportError:
     from app.api.sources import router as sources_router, seed_sources_and_records
     from app.api.query import router as query_router
     from app.api.settings_routes import router as settings_router
-    from app.database.db import SessionLocal, init_db
+    from app.database.db import SessionLocal, engine, init_db
 
 # Member 2 Intelligence Engine Router & Core Configuration
 try:
@@ -85,11 +85,12 @@ def health_check():
     """
     Returns system health and runtime metrics for Member 1 test contracts.
     """
+    db_backend = engine.url.get_backend_name() if engine is not None else "unknown"
     return {
         "status": "healthy",
         "service": "EvidenRoute Intelligent Context Selection Engine",
         "version": "1.0.0",
-        "database": "sqlite",
+        "database": db_backend,
     }
 
 
