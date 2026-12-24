@@ -43,7 +43,7 @@ class Settings(BaseSettings):
     POSTGRES_SERVER: str = "localhost"
     POSTGRES_PORT: int = 5432
     POSTGRES_DB: str = "evidenroute"
-    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/evidenroute"
+    DATABASE_URL: str = "sqlite:///./evidenroute.db"
 
     # Default Source Scoring Weights (Sum = 1.0)
     WEIGHT_RELEVANCE: float = Field(0.35, ge=0.0, le=1.0)

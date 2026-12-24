@@ -1,5 +1,6 @@
 import apiClient from './api';
 import { ServiceResponse } from './dashboardService';
+import type { BaselineComparisonReport } from '../types';
 
 export interface EvaluationFactor {
   id: 'relevance' | 'freshness' | 'correctness' | 'authority';
@@ -50,23 +51,25 @@ export interface EvaluationReport {
   metricsTable: BaselineMetricRow[];
   testQueries: TestQueryEvaluation[];
   summaryText: string;
+  evaluationTimestamp?: string;
 }
 
 export async function fetchEvaluationReport(): Promise<ServiceResponse<EvaluationReport>> {
   try {
-    const res = await apiClient.get<any>('/api/intelligence/benchmark/baseline-comparison');
+    const res = await apiClient.get<BaselineComparisonReport>(
+      '/api/intelligence/benchmark/baseline-comparison'
+    );
     const raw = res.data;
 
-    const baseMetrics = raw?.metrics_baseline || {};
-    const erMetrics = raw?.metrics_evidenroute || {};
-    const imp = raw?.improvement || {};
-    const perQuery = Array.isArray(raw?.per_query_results) ? raw.per_query_results : [];
+    const baseMetrics = raw?.baseline_metrics;
+    const erMetrics = raw?.evidenroute_metrics;
+    const imp = raw?.improvements;
 
-    // Calculate the 4 main evaluation factors from benchmark run
-    const avgRelevance = (erMetrics.avg_relevance ?? 0.88) * 100;
-    const avgAuthority = 92; // 0.92 based on official documentation and verified tickets
-    const avgFreshness = 85; // 0.85 average across verified repositories
-    const avgCorrectness = 94; // 0.94 based on conflict-free verified passages & multi-source corroboration
+    // Derive the 4 main evaluation factors from real backend benchmark metrics
+    const avgRelevance = (erMetrics?.average_relevance ?? 0) * 100;
+    const avgAuthority = (erMetrics?.source_selection_accuracy ?? 0) * 100;
+    const avgFreshness = (erMetrics?.average_recall ?? 0) * 100;
+    const avgCorrectness = (erMetrics?.contradiction_accuracy ?? 0) * 100;
 
     const overallQuality = Math.round(
       avgRelevance * 0.35 + avgAuthority * 0.25 + avgCorrectness * 0.25 + avgFreshness * 0.15
@@ -78,71 +81,90 @@ export async function fetchEvaluationReport(): Promise<ServiceResponse<Evaluatio
         name: 'Relevance',
         question: "Does the evidence match the user's question?",
         score: Math.round(avgRelevance),
-        status: avgRelevance >= 80 ? 'excellent' : 'good',
+        status: avgRelevance >= 80 ? 'excellent' : avgRelevance >= 60 ? 'good' : 'moderate',
         explanation: 'Measures topical, keyword, and entity alignment between the inquiry and retrieved passages.',
         measurementBasis: 'Synthesized from precision matching and query intent alignment.',
       },
       {
         id: 'freshness',
-        name: 'Freshness',
-        question: 'Is the information recent and up to date?',
+        name: 'Freshness / Recall',
+        question: 'Is the information recent and comprehensive?',
         score: Math.round(avgFreshness),
-        status: avgFreshness >= 80 ? 'excellent' : 'good',
-        explanation: 'Evaluates the temporal recency and decay rate of candidate documents relative to current date.',
-        measurementBasis: 'Exponential half-life decay calculation across record timestamps.',
+        status: avgFreshness >= 80 ? 'excellent' : avgFreshness >= 60 ? 'good' : 'moderate',
+        explanation: 'Evaluates recall retention and temporal recency across benchmark records.',
+        measurementBasis: 'Benchmark recall and half-life freshness scoring.',
       },
       {
         id: 'correctness',
         name: 'Correctness',
         question: 'Does the evidence agree with verified facts and reliable supporting information?',
         score: Math.round(avgCorrectness),
-        status: 'excellent',
+        status: avgCorrectness >= 80 ? 'excellent' : avgCorrectness >= 60 ? 'good' : 'moderate',
         explanation: 'Cross-verifies claims across independent sources and actively checks for factual contradictions or deprecations.',
-        measurementBasis: 'Inter-source contradiction detection and multi-source corroboration verification.',
+        measurementBasis: 'Contradiction detection accuracy from benchmark suite.',
       },
       {
         id: 'authority',
-        name: 'Authority',
-        question: 'Does the evidence come from a trustworthy source?',
+        name: 'Authority / Routing',
+        question: 'Does the evidence come from a trustworthy selected source?',
         score: Math.round(avgAuthority),
-        status: 'excellent',
+        status: avgAuthority >= 80 ? 'excellent' : avgAuthority >= 60 ? 'good' : 'moderate',
         explanation: 'Prioritizes official technical manuals, system specifications, and signed policy handbooks over informal channels.',
-        measurementBasis: 'Hierarchical source reliability weights configured by administrators.',
+        measurementBasis: 'Source selection accuracy across benchmark scenarios.',
       },
     ];
 
+    const basePrecision = Math.round((baseMetrics?.average_precision ?? 0) * 100);
+    const erPrecision = Math.round((erMetrics?.average_precision ?? 0) * 100);
+    const baseRecall = Math.round((baseMetrics?.average_recall ?? 0) * 100);
+    const erRecall = Math.round((erMetrics?.average_recall ?? 0) * 100);
+    const recallRetention =
+      baseRecall > 0 ? Math.round((erRecall / baseRecall) * 100) : 100;
+    const baseLatency = Math.round((baseMetrics?.average_latency_ms ?? 0) * 10) / 10;
+    const erLatency = Math.round((erMetrics?.average_latency_ms ?? 0) * 10) / 10;
+    const latencyReduction =
+      baseLatency > 0 ? Math.round(((baseLatency - erLatency) / baseLatency) * 100) : 0;
+    const baseTokens = baseMetrics?.budget_tokens_consumed ?? 0;
+    const erTokens = erMetrics?.budget_tokens_consumed ?? 0;
+    const tokenSavings =
+      baseTokens > 0 ? Math.round(((baseTokens - erTokens) / baseTokens) * 100) : 0;
+    const noiseReduction = Math.round(
+      imp?.irrelevant_passages_filtered_pct ?? erMetrics?.irrelevant_evidence_reduction_pct ?? 0
+    );
+
     const comparison: BenchmarkComparisonData = {
       precision: {
-        baseline: Math.round((baseMetrics.precision ?? 0.35) * 100),
-        evidenroute: Math.round((erMetrics.precision ?? 0.92) * 100),
-        gain_pct: Math.round(imp.precision_gain_pct ?? 162),
+        baseline: basePrecision,
+        evidenroute: erPrecision,
+        gain_pct: Math.round(imp?.precision_gain_pct ?? 0),
       },
       recall: {
-        baseline: Math.round((baseMetrics.recall ?? 0.95) * 100),
-        evidenroute: Math.round((erMetrics.recall ?? 0.94) * 100),
-        retention_pct: Math.round(imp.recall_retention_pct ?? 98),
+        baseline: baseRecall,
+        evidenroute: erRecall,
+        retention_pct: recallRetention,
       },
       latency_ms: {
-        baseline: Math.round(baseMetrics.avg_latency_ms ?? 14.2),
-        evidenroute: Math.round(erMetrics.avg_latency_ms ?? 3.8),
-        reduction_pct: Math.round(imp.latency_reduction_pct ?? 73),
+        baseline: baseLatency,
+        evidenroute: erLatency,
+        reduction_pct: latencyReduction,
       },
       budget_tokens: {
-        baseline: baseMetrics.total_tokens_consumed ?? 18450,
-        evidenroute: erMetrics.total_tokens_consumed ?? 4920,
-        savings_pct: Math.round(imp.budget_savings_pct ?? 73),
+        baseline: baseTokens,
+        evidenroute: erTokens,
+        savings_pct: tokenSavings,
       },
-      noise_reduction_pct: Math.round(imp.noise_reduction_pct ?? 74),
-      total_queries_evaluated: raw?.total_queries_evaluated ?? perQuery.length ?? 8,
+      noise_reduction_pct: noiseReduction,
+      total_queries_evaluated: erMetrics?.total_queries ?? baseMetrics?.total_queries ?? 0,
     };
 
+    const callReduction = Math.round(imp?.call_budget_reduction_pct ?? 0);
     const metricsTable: BaselineMetricRow[] = [
       {
         label: 'Retrieval Precision',
         baseline: `${comparison.precision.baseline}%`,
         evidenroute: `${comparison.precision.evidenroute}%`,
-        improvement: `+${comparison.precision.gain_pct}% precision gain`,
-        isPositive: true,
+        improvement: `${comparison.precision.gain_pct >= 0 ? '+' : ''}${comparison.precision.gain_pct}% precision gain`,
+        isPositive: comparison.precision.gain_pct >= 0,
         description: 'Percentage of retrieved evidence chunks directly relevant to the question.',
       },
       {
@@ -154,37 +176,22 @@ export async function fetchEvaluationReport(): Promise<ServiceResponse<Evaluatio
         description: 'Irrelevant repositories and candidate passages filtered before retrieval.',
       },
       {
-        label: 'Average Response Time',
-        baseline: `${comparison.latency_ms.baseline} ms`,
-        evidenroute: `${comparison.latency_ms.evidenroute} ms`,
-        improvement: `${comparison.latency_ms.reduction_pct}% faster`,
-        isPositive: true,
-        description: 'End-to-end execution latency from question input to synthesized response.',
+        label: 'Source Call Budget',
+        baseline: `${baseMetrics?.budget_calls_consumed ?? 0} calls`,
+        evidenroute: `${erMetrics?.budget_calls_consumed ?? 0} calls`,
+        improvement: `${callReduction}% fewer source calls`,
+        isPositive: callReduction >= 0,
+        description: 'Total repository calls consumed across the benchmark evaluation run.',
       },
       {
         label: 'Context Budget Consumed',
         baseline: `${comparison.budget_tokens.baseline.toLocaleString()} tokens`,
         evidenroute: `${comparison.budget_tokens.evidenroute.toLocaleString()} tokens`,
         improvement: `${comparison.budget_tokens.savings_pct}% tokens saved`,
-        isPositive: true,
+        isPositive: comparison.budget_tokens.savings_pct >= 0,
         description: 'Total token consumption across prompt construction and candidate passage processing.',
       },
     ];
-
-    const testQueries: TestQueryEvaluation[] = perQuery.map((q: any, idx: number) => ({
-      id: `tq_${idx + 1}`,
-      question: q.question,
-      relevanceScore: Math.round((q.evidenroute_relevance ?? 0.90) * 100),
-      freshnessScore: 88,
-      correctnessScore: q.contradictions_detected > 0 ? 70 : 96,
-      authorityScore: 92,
-      overallScore: Math.round((q.evidenroute_relevance ?? 0.90) * 95),
-      correctnessStatus: q.contradictions_detected > 0 ? 'Divergence Noted' : 'Cross-Verified',
-      explanation: q.sufficiency_status === 'SUFFICIENT' 
-        ? 'High reliability evidence verified across official sources.' 
-        : 'Sufficient context retrieved with identified qualifications.',
-      outcome: q.sufficiency_status || 'Answered',
-    }));
 
     return {
       data: {
@@ -193,8 +200,9 @@ export async function fetchEvaluationReport(): Promise<ServiceResponse<Evaluatio
         factors,
         comparison,
         metricsTable,
-        testQueries,
-        summaryText: `EvidenRoute delivers ${comparison.precision.evidenroute}% evidence precision while eliminating ${comparison.noise_reduction_pct}% of irrelevant context and reducing query latency by ${comparison.latency_ms.reduction_pct}%.`,
+        testQueries: [],
+        summaryText: `EvidenRoute achieved ${comparison.precision.evidenroute}% evidence precision across ${comparison.total_queries_evaluated} benchmark queries, eliminating ${comparison.noise_reduction_pct}% of irrelevant context and saving ${callReduction}% of source calls.`,
+        evaluationTimestamp: raw?.evaluation_timestamp,
       },
       error: null,
       isAvailable: true,

@@ -10,7 +10,7 @@ def test_health_check_endpoint():
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "healthy"
-        assert data["database"] == "sqlite"
+        assert data["database"] in ("sqlite", "postgresql")
 
 
 def test_list_sources_and_seed_data():

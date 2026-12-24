@@ -4,6 +4,7 @@ import {
   ConflictReport,
   EvidenceSufficiencyResult,
   PrunedContextResult,
+  AnswerReadinessResult,
   CounterEvidenceResult,
   EvidenceReliabilityResult,
 } from '../types';
@@ -49,6 +50,7 @@ export interface WorkspaceExecutionResult {
   conflicts: ConflictReport[];
   sufficiency?: EvidenceSufficiencyResult;
   prunedContext?: PrunedContextResult;
+  answerReadiness?: AnswerReadinessResult;
   counterEvidence?: CounterEvidenceResult;
   evidenceReliability?: EvidenceReliabilityResult;
   budgetStatus: {

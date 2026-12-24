@@ -204,7 +204,7 @@ export interface QueryAnalysis {
   entities: string[];
   technical_terms: string[];
   information_category: string;
-  expected_information: string;
+  expected_information: string[];
   likely_source_types: string[];
   analyzer_type: string;
   limitations_note?: string;

@@ -1,312 +1,342 @@
 import React, { useState, useRef, useEffect } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import {
   Send,
-  AlertTriangle,
-  RotateCcw,
-  ChevronDown,
-  ChevronUp,
-  FileText,
-  User,
-  Bot,
-  Info,
-  CheckCircle2,
-  Sparkles,
+  Trash2,
+  WifiOff,
+  AlertCircle,
+  RotateCw,
+  Zap,
+  Clock,
+  ShieldCheck,
+  Ban,
 } from 'lucide-react';
-import {
-  sendChatMessage,
-  ChatMessage,
-} from '../services/queryWorkspaceService';
+import { API_BASE_URL } from '../api/client';
+import { executeWorkspaceQuery } from '../services/queryWorkspaceService';
+import { DEMO_PRESETS, type DemoPreset } from '../components/query-workspace/WorkspaceQueryInput';
+import { AssistantMessageCard } from '../components/query-workspace/AssistantMessageCard';
+import type { ChatOutletContext } from '../components/layout/MainLayout';
 import './QueryWorkspacePage.css';
 
-const SUGGESTED_QUESTIONS = [
-  'Why did the payment API fail after deployment?',
-  'What was decided in the product planning meeting?',
-  'What is the employee leave policy for parental leave?',
-  'How do I resolve database connection timeout issues?',
-];
+function getPresetIcon(id: string) {
+  switch (id) {
+    case 'payment-api':
+      return <Zap size={13} />;
+    case 'sla-temporal':
+      return <Clock size={13} />;
+    case 'stress-test':
+      return <ShieldCheck size={13} />;
+    case 'unrelated-abstain':
+    default:
+      return <Ban size={13} />;
+  }
+}
+
+function formatFriendlyError(rawError: string | null): {
+  isOffline: boolean;
+  title: string;
+  message: string;
+} {
+  const lower = (rawError || '').toLowerCase();
+  const isOffline =
+    !rawError ||
+    lower.includes('network') ||
+    lower.includes('failed to respond') ||
+    lower.includes('unreachable') ||
+    lower.includes('econnrefused') ||
+    lower.includes('timeout');
+
+  if (isOffline) {
+    return {
+      isOffline: true,
+      title: 'Backend Unreachable',
+      message: `Could not reach the EvidenRoute API at ${API_BASE_URL}. Confirm the FastAPI server is running, then retry.`,
+    };
+  }
+
+  const concise = rawError.split('\n')[0].trim().slice(0, 220);
+  return {
+    isOffline: false,
+    title: 'Query Execution Failed',
+    message: concise || `The API at ${API_BASE_URL} returned an unexpected error.`,
+  };
+}
+
+function createId(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+}
 
 export const QueryWorkspacePage: React.FC = () => {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [inputText, setInputText] = useState<string>('');
+  const { activeSessionId, messages, updateMessages } =
+    useOutletContext<ChatOutletContext>();
+  const [inputValue, setInputValue] = useState<string>('');
   const [isLoading, setIsLoading] = useState<boolean>(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [expandedEvidenceId, setExpandedEvidenceId] = useState<string | null>(null);
 
-  const messagesEndRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const threadEndRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  // Auto-scroll to latest message
+  // Auto-scroll to latest message or loading indicator
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    threadEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, isLoading]);
 
-  const handleSend = async (questionToSend?: string) => {
-    const q = (questionToSend || inputText).trim();
-    if (!q || isLoading) return;
+  // Auto-resize composer textarea
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 148)}px`;
+  }, [inputValue]);
 
-    setErrorMessage(null);
-    setInputText('');
+  const sendMessage = async (rawQuestion: string, options?: { replaceErrorId?: string }) => {
+    const trimmed = rawQuestion.trim();
+    if (!trimmed || isLoading) return;
 
-    // Add user message to conversation thread
-    const userMsg: ChatMessage = {
-      id: `usr_${Date.now()}`,
-      sender: 'user',
-      text: q,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+    const targetSessionId = activeSessionId;
+    const now = new Date().toISOString();
 
-    setMessages((prev) => [...prev, userMsg]);
+    if (options?.replaceErrorId) {
+      updateMessages(targetSessionId, (prev) =>
+        prev.filter((m) => m.id !== options.replaceErrorId)
+      );
+    } else {
+      updateMessages(targetSessionId, (prev) => [
+        ...prev,
+        { id: createId('u'), role: 'user', text: trimmed, timestamp: now },
+      ]);
+      setInputValue('');
+    }
+
     setIsLoading(true);
 
-    try {
-      const res = await sendChatMessage(q);
-      const newMsg = res.data?.message;
-      if (res.isAvailable && newMsg) {
-        setMessages((prev) => [...prev, newMsg]);
-      } else {
-        const errorMsg: ChatMessage = {
-          id: `err_${Date.now()}`,
-          sender: 'assistant',
-          text: res.error || 'Sorry, I was unable to connect to the EvidenRoute engine. Please ensure the backend server is active.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          outcome: 'ABSTAIN',
-          isInsufficient: true,
-          insufficientReason: 'Backend connectivity error.',
-        };
-        setMessages((prev) => [...prev, errorMsg]);
-      }
-    } catch {
-      setErrorMessage('A network communication error occurred. Please try again.');
-    } finally {
-      setIsLoading(false);
-      setTimeout(() => inputRef.current?.focus(), 50);
+    const result = await executeWorkspaceQuery(trimmed, 5, true);
+
+    if (result.isAvailable && result.data) {
+      updateMessages(targetSessionId, (prev) => [
+        ...prev,
+        {
+          id: createId('a'),
+          role: 'assistant',
+          execution: result.data!,
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    } else {
+      const formatted = formatFriendlyError(result.error);
+      updateMessages(targetSessionId, (prev) => [
+        ...prev,
+        {
+          id: createId('e'),
+          role: 'error',
+          failedQuery: trimmed,
+          title: formatted.title,
+          message: formatted.message,
+          isOffline: formatted.isOffline,
+          timestamp: new Date().toISOString(),
+        },
+      ]);
+    }
+
+    setIsLoading(false);
+    textareaRef.current?.focus();
+  };
+
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage(inputValue);
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      handleSend();
-    }
+  const handleSelectPreset = (preset: DemoPreset) => {
+    if (isLoading) return;
+    sendMessage(preset.query);
   };
 
   const handleClearChat = () => {
-    setMessages([]);
-    setErrorMessage(null);
-    setInputText('');
+    if (isLoading) return;
+    updateMessages(activeSessionId, () => []);
+    setInputValue('');
+    textareaRef.current?.focus();
   };
 
-  const toggleEvidenceDrawer = (msgId: string) => {
-    setExpandedEvidenceId((prev) => (prev === msgId ? null : msgId));
-  };
+  const hasMessages = messages.length > 0;
 
   return (
-    <div className="qw-chatbot-container">
-      {/* Top action bar (only shown during active conversation to reset) */}
-      {messages.length > 0 && (
-        <div className="qw-top-bar">
-          <button
-            type="button"
-            className="qw-reset-btn"
-            onClick={handleClearChat}
-            title="Start new conversation"
-          >
-            <RotateCcw size={13} />
-            <span>New Chat</span>
-          </button>
+    <div className="chat-workspace">
+      {/* Subtle Top Action Strip (visible during an active session) */}
+      {hasMessages && (
+        <div className="chat-session-bar">
+          <div className="chat-session-inner">
+            <span className="chat-session-meta">
+              {messages.filter((m) => m.role === 'user').length} question
+              {messages.filter((m) => m.role === 'user').length === 1 ? '' : 's'} in session
+            </span>
+            <button
+              type="button"
+              className="chat-clear-btn"
+              onClick={handleClearChat}
+              disabled={isLoading}
+            >
+              <Trash2 size={13} />
+              <span>Clear chat</span>
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Messages Conversation Thread */}
-      <div className="qw-chat-thread">
-        {messages.length === 0 ? (
-          <div className="qw-empty-state">
-            <div className="qw-empty-icon-wrap">
-              <Bot size={28} />
-            </div>
-            <h2 className="qw-empty-title">How can EvidenRoute help you verify today?</h2>
-            <p className="qw-empty-subtitle">
-              Ask a question to intelligently select resources, evaluate evidence, and receive explainable answers.
-            </p>
+      {/* Scrollable Conversation Thread */}
+      <div className="chat-thread-scroll">
+        <div className={`chat-thread-inner ${hasMessages ? '' : 'is-empty'}`}>
+          {!hasMessages && !isLoading ? (
+            /* Centered Editorial Empty State */
+            <section className="chat-empty-state" aria-label="Welcome">
+              <span className="chat-empty-eyebrow">Grounded Context Assistant</span>
+              <h2 className="chat-empty-title">Ask EvidenRoute why something happened</h2>
+              <p className="chat-empty-subtitle">
+                Every answer checks registered sources, flags contradictions, scores sufficiency, and keeps the full evidence trail one click away.
+              </p>
 
-            {/* Suggested questions displayed only when no active conversation */}
-            <div className="qw-suggestions-container">
-              <span className="qw-suggestions-label">Suggested Questions</span>
-              <div className="qw-suggestions-grid">
-                {SUGGESTED_QUESTIONS.map((suggestion, idx) => (
+              <div className="chat-empty-presets" role="group" aria-label="Demo scenario presets">
+                {DEMO_PRESETS.map((preset) => (
                   <button
-                    key={idx}
+                    key={preset.id}
                     type="button"
-                    className="qw-suggestion-card"
-                    onClick={() => handleSend(suggestion)}
+                    className="chat-preset-card"
+                    onClick={() => handleSelectPreset(preset)}
+                    disabled={isLoading}
+                    title={preset.query}
                   >
-                    <Sparkles size={14} className="qw-suggestion-icon" />
-                    <span className="qw-suggestion-text">{suggestion}</span>
+                    <div className="chat-preset-top">
+                      <span className="chat-preset-icon">{getPresetIcon(preset.id)}</span>
+                      <span className="chat-preset-tag">{preset.tag}</span>
+                    </div>
+                    <span className="chat-preset-label">{preset.label}</span>
+                    <span className="chat-preset-preview">&ldquo;{preset.query}&rdquo;</span>
                   </button>
                 ))}
               </div>
-            </div>
-          </div>
-        ) : (
-          messages.map((msg) => (
-            <div
-              key={msg.id}
-              className={`qw-message-row ${msg.sender === 'user' ? 'user-row' : 'bot-row'}`}
-            >
-              <div className={`qw-avatar ${msg.sender}`}>
-                {msg.sender === 'user' ? <User size={15} /> : <Bot size={15} />}
-              </div>
+            </section>
+          ) : (
+            /* Conversation Messages */
+            <div className="chat-messages-list" role="log" aria-live="polite">
+              {messages.map((msg) => {
+                if (msg.role === 'user') {
+                  return (
+                    <div key={msg.id} className="chat-row chat-row-user">
+                      <div className="user-bubble">{msg.text}</div>
+                    </div>
+                  );
+                }
 
-              <div className="qw-message-content">
-                <div className="qw-message-header">
-                  <span className="qw-sender-name">
-                    {msg.sender === 'user' ? 'You' : 'EvidenRoute'}
-                  </span>
-                  <span className="qw-timestamp">{msg.timestamp}</span>
-                </div>
-
-                {/* Insufficient Evidence Warning Banner */}
-                {msg.isInsufficient && (
-                  <div className="qw-insufficient-banner">
-                    <AlertTriangle size={15} className="text-warning" />
-                    <div>
-                      <div className="qw-insufficient-title">Unable to provide a reliable answer</div>
-                      <div className="qw-insufficient-desc">
-                        {msg.insufficientReason || 'Not enough verified information was found in the connected resources to answer this question with confidence.'}
+                if (msg.role === 'error') {
+                  return (
+                    <div key={msg.id} className="chat-row chat-row-assistant">
+                      <div
+                        className={`chat-error-card ${msg.isOffline ? 'is-offline' : ''}`}
+                        role="alert"
+                      >
+                        <div className="chat-error-icon">
+                          {msg.isOffline ? <WifiOff size={17} /> : <AlertCircle size={17} />}
+                        </div>
+                        <div className="chat-error-body">
+                          <strong>{msg.title}</strong>
+                          <p>{msg.message}</p>
+                        </div>
+                        <button
+                          type="button"
+                          className="chat-retry-btn"
+                          onClick={() =>
+                            sendMessage(msg.failedQuery, { replaceErrorId: msg.id })
+                          }
+                          disabled={isLoading}
+                        >
+                          <RotateCw size={13} />
+                          <span>Retry</span>
+                        </button>
                       </div>
                     </div>
+                  );
+                }
+
+                return (
+                  <div key={msg.id} className="chat-row chat-row-assistant">
+                    <AssistantMessageCard execution={msg.execution} />
                   </div>
-                )}
+                );
+              })}
 
-                {/* Assistant / User Message Body */}
-                <div className="qw-message-bubble">
-                  <div className="qw-message-text">{msg.text}</div>
-
-                  {/* Supporting Grounding Explanations & Citations */}
-                  {msg.sender === 'assistant' && !msg.isInsufficient && (
-                    <div className="qw-grounding-section">
-                      {msg.groundingExplanation && (
-                        <div className="qw-trust-pill">
-                          <CheckCircle2 size={13} className="text-emerald" />
-                          <span>{msg.groundingExplanation}</span>
-                        </div>
-                      )}
-
-                      {/* Supporting Citations */}
-                      {msg.citations && msg.citations.length > 0 && (
-                        <div className="qw-citations-row">
-                          <span className="qw-citations-label">Sources Cited:</span>
-                          {msg.citations.map((cite, cIdx) => (
-                            <span
-                              key={cIdx}
-                              className="qw-citation-chip"
-                              title={`Authority: ${cite.authorityPercent}% • ${cite.excerpt}`}
-                            >
-                              <FileText size={12} />
-                              <span>{cite.sourceName}</span>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Expandable Evidence Passages Toggle */}
-                      {msg.evidenceItems && msg.evidenceItems.length > 0 && (
-                        <div className="qw-evidence-toggle-area">
-                          <button
-                            type="button"
-                            className="qw-evidence-toggle-btn"
-                            onClick={() => toggleEvidenceDrawer(msg.id)}
-                          >
-                            <span>
-                              {expandedEvidenceId === msg.id
-                                ? 'Hide Supporting Evidence'
-                                : `View ${msg.evidenceItems.length} Supporting Evidence Passages`}
-                            </span>
-                            {expandedEvidenceId === msg.id ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-                          </button>
-
-                          {expandedEvidenceId === msg.id && (
-                            <div className="qw-evidence-drawer">
-                              {msg.evidenceItems.map((item) => (
-                                <div key={item.id} className="qw-evidence-card">
-                                  <div className="qw-evidence-card-top">
-                                    <span className="qw-evidence-source-name">{item.sourceName}</span>
-                                    <span className="qw-evidence-category-badge">{item.category}</span>
-                                  </div>
-                                  <div className="qw-evidence-passage-text">
-                                    &ldquo;{item.content}&rdquo;
-                                  </div>
-                                  <div className="qw-evidence-why">
-                                    <Info size={12} />
-                                    <span>{item.whyRetrieved}</span>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
+              {isLoading && (
+                <div className="chat-row chat-row-assistant">
+                  <div className="assistant-loading-card" role="status" aria-live="polite">
+                    <span className="chat-typing-dots" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                    </span>
+                    <span className="chat-loading-text">
+                      Routing sources, scoring evidence &amp; checking conflicts…
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </div>
-          ))
-        )}
+              )}
 
-        {/* Loading Indicator */}
-        {isLoading && (
-          <div className="qw-message-row bot-row">
-            <div className="qw-avatar assistant">
-              <Bot size={15} />
+              <div ref={threadEndRef} />
             </div>
-            <div className="qw-message-content">
-              <div className="qw-loading-bubble">
-                <span className="qw-loading-dot" />
-                <span className="qw-loading-dot" />
-                <span className="qw-loading-dot" />
-                <span className="qw-loading-text">Selecting resources & verifying evidence...</span>
-              </div>
-            </div>
-          </div>
-        )}
-
-        <div ref={messagesEndRef} />
+          )}
+        </div>
       </div>
 
-      {/* Error Banner if any */}
-      {errorMessage && (
-        <div className="qw-error-banner">
-          <AlertTriangle size={15} />
-          <span>{errorMessage}</span>
-        </div>
-      )}
+      {/* Sticky Bottom Chat Composer */}
+      <footer className="chat-composer-dock">
+        <div className="chat-composer-inner">
+          {hasMessages && (
+            <div className="composer-quick-presets" role="group" aria-label="Quick demo presets">
+              {DEMO_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className="quick-preset-chip"
+                  onClick={() => handleSelectPreset(preset)}
+                  disabled={isLoading}
+                  title={preset.query}
+                >
+                  {getPresetIcon(preset.id)}
+                  <span>{preset.label}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
-      {/* Fixed / Sticky Bottom Composer */}
-      <footer className="qw-composer-footer">
-        <div className="qw-composer-container">
-          <textarea
-            ref={inputRef}
-            className="qw-textarea"
-            placeholder="Ask a question or follow-up (e.g. 'Why did the payment API fail?')..."
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={handleKeyDown}
-            rows={1}
-            disabled={isLoading}
-          />
-          <button
-            type="button"
-            className="qw-send-btn"
-            onClick={() => handleSend()}
-            disabled={!inputText.trim() || isLoading}
-            aria-label="Send question"
-          >
-            <Send size={15} />
-          </button>
-        </div>
-        <div className="qw-composer-hint">
-          Press <strong>Enter</strong> to send • <strong>Shift + Enter</strong> for a new line • Grounded in verified evidence
+          <div className="composer-input-box">
+            <textarea
+              ref={textareaRef}
+              className="composer-textarea"
+              placeholder="Ask a follow-up question or investigate an incident…"
+              value={inputValue}
+              onChange={(e) => setInputValue(e.target.value)}
+              onKeyDown={handleComposerKeyDown}
+              disabled={isLoading}
+              rows={1}
+              aria-label="Chat message"
+            />
+            <button
+              type="button"
+              className="composer-send-btn"
+              onClick={() => sendMessage(inputValue)}
+              disabled={isLoading || !inputValue.trim()}
+              aria-label="Send message"
+            >
+              <Send size={15} />
+              <span>Send</span>
+            </button>
+          </div>
+
+          <div className="composer-hint">
+            <span>
+              <kbd>Enter</kbd> to send · <kbd>Shift</kbd> + <kbd>Enter</kbd> for newline
+            </span>
+          </div>
         </div>
       </footer>
     </div>

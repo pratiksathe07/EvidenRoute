@@ -1,18 +1,18 @@
-import React from 'react';
-import { NavLink } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
-  LayoutDashboard,
-  Terminal,
+  Plus,
   Database,
-  FileSearch,
-  BarChart3,
   Settings,
   Route,
   ChevronLeft,
   ChevronRight,
-  ShieldCheck
+  MessageSquare,
+  Trash2,
 } from 'lucide-react';
-import { NavItem } from '../../types/navigation';
+import { getRetrievalHealth } from '../../api/client';
+import type { RetrievalHealthResponse } from '../../types';
+import type { ChatSession } from '../../types/chat';
 import './Sidebar.css';
 
 interface SidebarProps {
@@ -20,26 +20,59 @@ interface SidebarProps {
   setIsCollapsed: (collapsed: boolean) => void;
   isMobileOpen: boolean;
   closeMobileMenu: () => void;
+  sessions: ChatSession[];
+  activeSessionId: string;
+  onNewChat: () => void;
+  onSelectSession: (sessionId: string) => void;
+  onDeleteSession: (sessionId: string) => void;
 }
-
-const navItems: NavItem[] = [
-  { id: 'dashboard', label: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-  { id: 'query-workspace', label: 'Query Workspace', path: '/query-workspace', icon: Terminal },
-  { id: 'resource-ranking', label: 'Resource Ranking', path: '/resource-ranking', icon: Database },
-  { id: 'evaluation', label: 'Evaluation', path: '/evaluation', icon: BarChart3 },
-  { id: 'evidence-explorer', label: 'Evidence Explorer', path: '/evidence-explorer', icon: FileSearch },
-  { id: 'settings', label: 'Settings', path: '/settings', icon: Settings },
-];
 
 export const Sidebar: React.FC<SidebarProps> = ({
   isCollapsed,
   setIsCollapsed,
   isMobileOpen,
   closeMobileMenu,
+  sessions,
+  activeSessionId,
+  onNewChat,
+  onSelectSession,
+  onDeleteSession,
 }) => {
+  const location = useLocation();
+  const [health, setHealth] = useState<RetrievalHealthResponse | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(false);
+  const [hasChecked, setHasChecked] = useState<boolean>(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const probe = () => {
+      getRetrievalHealth({ timeoutMs: 6000 })
+        .then((data) => {
+          if (!mounted) return;
+          setHealth(data);
+          setIsOnline(data.status === 'operational' || data.status === 'healthy');
+          setHasChecked(true);
+        })
+        .catch(() => {
+          if (!mounted) return;
+          setIsOnline(false);
+          setHasChecked(true);
+        });
+    };
+
+    probe();
+    const interval = globalThis.setInterval(probe, 20000);
+    return () => {
+      mounted = false;
+      globalThis.clearInterval(interval);
+    };
+  }, []);
+
+  const retrievalMode = health?.active_retrieval_mode ?? 'lexical_only';
+  const chunkCount = health?.ingestion_status?.total_chunks_indexed;
+
   return (
     <>
-      {/* Mobile Backdrop */}
       {isMobileOpen && (
         <div className="sidebar-mobile-backdrop" onClick={closeMobileMenu} />
       )}
@@ -49,72 +82,137 @@ export const Sidebar: React.FC<SidebarProps> = ({
           isMobileOpen ? 'mobile-open' : ''
         }`}
       >
-        {/* Brand / Logo Area */}
+        {/* Brand */}
         <div className="sidebar-brand">
           <div className="brand-logo-container">
             <div className="brand-logo-icon">
-              <Route className="logo-svg" size={22} />
+              <Route size={19} />
             </div>
             {!isCollapsed && (
               <div className="brand-text">
                 <span className="brand-title">
                   Eviden<span className="brand-accent">Route</span>
                 </span>
-                <span className="brand-subtitle">Context Selection Engine</span>
+                <span className="brand-subtitle">Context Engine</span>
               </div>
             )}
           </div>
         </div>
 
-        {/* Navigation List */}
-        <nav className="sidebar-nav">
-          <div className="nav-section-label">
-            {!isCollapsed ? 'ORCHESTRATION' : '•••'}
-          </div>
-          <ul className="nav-list">
-            {navItems.map((item) => {
-              const Icon = item.icon;
-              return (
-                <li key={item.id} className="nav-item">
-                  <NavLink
-                    to={item.path}
-                    className={({ isActive }) =>
-                      `nav-link ${isActive ? 'active' : ''}`
-                    }
-                    onClick={closeMobileMenu}
-                    title={isCollapsed ? item.label : undefined}
-                  >
-                    <Icon className="nav-icon" size={20} />
-                    {!isCollapsed && <span className="nav-label">{item.label}</span>}
-                    {!isCollapsed && item.badge && (
-                      <span className="nav-badge">{item.badge}</span>
-                    )}
-                  </NavLink>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+        {/* Primary Action & Minimal Nav */}
+        <div className="sidebar-primary-section">
+          <button
+            type="button"
+            className="sidebar-new-chat-btn"
+            onClick={onNewChat}
+            title="New Chat"
+          >
+            <Plus size={16} />
+            {!isCollapsed && <span>New Chat</span>}
+          </button>
 
-        {/* Engine Status Badge (Sidebar Footer) */}
-        {!isCollapsed && (
-          <div className="sidebar-footer-card">
-            <div className="engine-status-header">
-              <ShieldCheck size={16} className="engine-icon" />
-              <span>EvidenRoute Core</span>
-            </div>
-            <p className="engine-status-text">v1.0.0-alpha • Context Active</p>
-          </div>
-        )}
+          <nav className="sidebar-nav-minimal" aria-label="Primary navigation">
+            <NavLink
+              to="/resource-ranking"
+              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+              title={isCollapsed ? 'Resources' : undefined}
+            >
+              <Database className="nav-icon" size={17} />
+              {!isCollapsed && <span className="nav-label">Resources</span>}
+            </NavLink>
 
-        {/* Collapse / Expand Toggle Button */}
+            <NavLink
+              to="/settings"
+              className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}
+              onClick={closeMobileMenu}
+              title={isCollapsed ? 'Settings' : undefined}
+            >
+              <Settings className="nav-icon" size={17} />
+              {!isCollapsed && <span className="nav-label">Settings</span>}
+            </NavLink>
+          </nav>
+        </div>
+
+        {/* Scrollable localStorage Chat History */}
+        <div className="sidebar-history-section">
+          {!isCollapsed && (
+            <>
+              <div className="nav-section-label">CHAT HISTORY</div>
+              {sessions.length === 0 ? (
+                <p className="sidebar-history-empty">No conversations yet.</p>
+              ) : (
+                <ul className="sidebar-history-list">
+                  {sessions.map((session) => {
+                    const isActive =
+                      location.pathname === '/' && session.id === activeSessionId;
+                    return (
+                      <li key={session.id} className="sidebar-history-item">
+                        <button
+                          type="button"
+                          className={`history-session-btn ${isActive ? 'is-active' : ''}`}
+                          onClick={() => onSelectSession(session.id)}
+                          title={session.title}
+                        >
+                          <MessageSquare size={13} className="history-session-icon" />
+                          <span className="history-session-title">{session.title}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="history-delete-btn"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteSession(session.id);
+                          }}
+                          aria-label={`Delete chat "${session.title}"`}
+                          title="Delete chat"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+
+        {/* Bottom Backend Status Pill */}
+        <div className="sidebar-bottom-status">
+          <div
+            className={`sidebar-status-pill ${
+              !hasChecked ? 'checking' : isOnline ? 'online' : 'offline'
+            }`}
+            title={
+              isOnline
+                ? `Backend online · ${retrievalMode}${
+                    chunkCount !== undefined ? ` · ${chunkCount} chunks` : ''
+                  }`
+                : 'Backend offline (port 8000)'
+            }
+          >
+            <span className="sidebar-status-dot" />
+            {!isCollapsed && (
+              <span className="sidebar-status-text">
+                {!hasChecked
+                  ? 'Checking API…'
+                  : isOnline
+                  ? `${retrievalMode}${chunkCount !== undefined ? ` · ${chunkCount}` : ''}`
+                  : 'Backend offline'}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {/* Collapse / Expand Toggle */}
         <button
           type="button"
           className="sidebar-collapse-btn"
           onClick={() => setIsCollapsed(!isCollapsed)}
           aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {isCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
+          {isCollapsed ? <ChevronRight size={17} /> : <ChevronLeft size={17} />}
         </button>
       </aside>
     </>

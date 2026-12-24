@@ -4,6 +4,21 @@
  */
 
 import { QueryAnalysis } from './sourceSelection';
+import type {
+  CounterEvidenceResult,
+  EvidenceReliabilityResult,
+  PruningDetail,
+  ReliabilitySummary,
+  SufficiencyDimensionScores,
+} from '../types';
+
+export type {
+  CounterEvidenceResult,
+  EvidenceReliabilityResult,
+  PruningDetail,
+  ReliabilitySummary,
+  SufficiencyDimensionScores,
+};
 
 /**
  * Multi-dimensional 4D evidence scoring breakdown
@@ -97,7 +112,7 @@ export interface EvidenceSufficiencyResult {
   conflicts_detected?: ConflictReport[];
   explanation: string;
   recommended_action: 'answer' | 'retrieve_more' | 'clarify' | 'abstain' | string;
-  dimension_scores?: Record<string, number>;
+  dimension_scores?: SufficiencyDimensionScores;
 }
 
 /**
@@ -109,6 +124,7 @@ export interface PrunedContextResult {
   original_sentence_count: number;
   retained_sentence_count: number;
   pruned_sentence_count: number;
+  pruned_details: PruningDetail[];
   retained_evidence?: EvidencePassage[];
   conflict_passages_preserved_count: number;
   compression_ratio: number;
@@ -122,8 +138,8 @@ export interface AnswerReadinessResult {
   readiness_verdict:
     | 'READY_TO_ANSWER'
     | 'NEEDS_CLARIFICATION'
+    | 'NEEDS_ADDITIONAL_RETRIEVAL'
     | 'ABSTAIN_INSUFFICIENT_EVIDENCE'
-    | 'ABSTAIN_UNRESOLVED_CONFLICT'
     | string;
   recommended_action: 'answer' | 'clarify' | 'abstain' | 'retrieve_more' | string;
   confidence_score: number;
@@ -149,6 +165,7 @@ export interface AnswerReadinessResult {
     conflicts_preserved?: number;
     [key: string]: unknown;
   };
+  reliability_summary?: ReliabilitySummary;
 }
 
 /**
@@ -167,9 +184,14 @@ export interface RetrievalDecisionTrace {
   budget_info?: Record<string, unknown>;
   trace_stages: string[];
   conflicts?: ConflictReport[];
-  sufficiency?: EvidenceSufficiencyResult;
-  pruned_context?: PrunedContextResult;
-  answer_readiness?: AnswerReadinessResult;
+  sufficiency?: EvidenceSufficiencyResult | null;
+  pruned_context?: PrunedContextResult | null;
+  answer_readiness?: AnswerReadinessResult | null;
+  counter_evidence?: CounterEvidenceResult | null;
+  evidence_reliability?: EvidenceReliabilityResult | null;
+  synthesized_answer?: string | null;
+  synthesis_mode?: 'gemini' | 'extractive_local' | 'abstained' | string;
+  llm_tokens_used?: number;
 }
 
 /**
@@ -180,6 +202,9 @@ export interface RetrieveRequest {
   top_k?: number;
   selection_config?: Record<string, unknown> | null;
   retrieval_config?: Record<string, unknown> | null;
+  enable_stress_test?: boolean;
+  max_budget_calls?: number | null;
+  max_budget_candidates?: number | null;
 }
 
 /**
@@ -194,9 +219,14 @@ export interface RetrieveResponse {
   retrieved_evidence: EvidencePassage[];
   decision_trace: RetrievalDecisionTrace;
   conflicts: ConflictReport[];
-  sufficiency?: EvidenceSufficiencyResult;
-  pruned_context?: PrunedContextResult;
-  answer_readiness?: AnswerReadinessResult;
+  sufficiency?: EvidenceSufficiencyResult | null;
+  pruned_context?: PrunedContextResult | null;
+  answer_readiness?: AnswerReadinessResult | null;
+  counter_evidence?: CounterEvidenceResult | null;
+  evidence_reliability?: EvidenceReliabilityResult | null;
+  synthesized_answer?: string | null;
+  synthesis_mode?: 'gemini' | 'extractive_local' | 'abstained' | string;
+  llm_tokens_used?: number;
 }
 
 /**

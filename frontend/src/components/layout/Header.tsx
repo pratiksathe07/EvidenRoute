@@ -1,5 +1,7 @@
-import React from 'react';
-import { Search, Activity, Menu, Bell } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { Menu } from 'lucide-react';
+import { getRetrievalHealth } from '../../api/client';
+import type { RetrievalHealthResponse } from '../../types';
 import './Header.css';
 
 interface HeaderProps {
@@ -11,9 +13,41 @@ export const Header: React.FC<HeaderProps> = ({
   pageTitle,
   onToggleMobileMenu,
 }) => {
+  const [health, setHealth] = useState<RetrievalHealthResponse | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(false);
+  const [hasChecked, setHasChecked] = useState<boolean>(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const probe = () => {
+      getRetrievalHealth({ timeoutMs: 6000 })
+        .then((data) => {
+          if (!mounted) return;
+          setHealth(data);
+          setIsOnline(data.status === 'operational' || data.status === 'healthy');
+          setHasChecked(true);
+        })
+        .catch(() => {
+          if (!mounted) return;
+          setIsOnline(false);
+          setHasChecked(true);
+        });
+    };
+
+    probe();
+    const interval = globalThis.setInterval(probe, 20000);
+    return () => {
+      mounted = false;
+      globalThis.clearInterval(interval);
+    };
+  }, []);
+
+  const retrievalMode = health?.active_retrieval_mode ?? 'lexical_only';
+  const chunkCount = health?.ingestion_status?.total_chunks_indexed;
+
   return (
     <header className="app-header">
-      {/* Left Section: Mobile Menu Toggle & Dynamic Page Title */}
+      {/* Left: Mobile Toggle + Editorial Title */}
       <div className="header-left">
         <button
           type="button"
@@ -21,45 +55,45 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={onToggleMobileMenu}
           aria-label="Open mobile menu"
         >
-          <Menu size={20} />
+          <Menu size={19} />
         </button>
-        <h1 className="header-page-title">{pageTitle}</h1>
-      </div>
-
-      {/* Center Section: Visual Search Field */}
-      <div className="header-search">
-        <div className="search-input-wrapper">
-          <Search size={16} className="search-icon" />
-          <input
-            type="text"
-            className="search-input"
-            placeholder="Search queries, sources, evidence..."
-            readOnly
-          />
-          <span className="search-shortcut">Ctrl K</span>
+        <div className="header-title-group">
+          <span className="header-brand-mark">EvidenRoute</span>
+          <span className="header-title-divider" aria-hidden="true">/</span>
+          <h1 className="header-page-title">{pageTitle}</h1>
         </div>
       </div>
 
-      {/* Right Section: System Status & Notifications */}
+      {/* Right: Subtle Retrieval Mode + Chunk Count Status */}
       <div className="header-right">
-        {/* System Status Indicator */}
-        <div className="system-status-badge standby" title="Engine client mode initialized. Awaiting backend connection.">
-          <span className="status-pulse-dot standby" />
-          <Activity size={14} className="status-icon" />
-          <span className="status-label">Engine Standby</span>
-        </div>
-
-        {/* Notifications (visual placeholder) */}
-        <button
-          type="button"
-          className="header-icon-btn"
-          aria-label="Notifications"
-          title="Notifications"
+        <div
+          className={`editorial-status-pill ${
+            !hasChecked ? 'checking' : isOnline ? 'online' : 'offline'
+          }`}
+          title={
+            isOnline
+              ? `Backend operational · Retrieval mode: ${retrievalMode}${
+                  chunkCount !== undefined ? ` · ${chunkCount} indexed chunks` : ''
+                }`
+              : 'Waiting for FastAPI backend connection on port 8000'
+          }
         >
-          <Bell size={18} />
-          <span className="notification-dot" />
-        </button>
+          <span className="editorial-status-dot" />
+          <span className="editorial-status-mode">
+            {!hasChecked ? 'Checking…' : isOnline ? retrievalMode : 'offline'}
+          </span>
+          {isOnline && chunkCount !== undefined && (
+            <>
+              <span className="editorial-status-sep" aria-hidden="true">·</span>
+              <span className="editorial-status-chunks">
+                {chunkCount.toLocaleString()} chunks
+              </span>
+            </>
+          )}
+        </div>
       </div>
     </header>
   );
 };
+
+export default Header;
